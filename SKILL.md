@@ -230,15 +230,16 @@ HTTP (`POST /mcp`, `POST /`, `GET /health`):
 cd worker && ./build.sh
 npx wrangler secret put PROXY_CHEAP_API_KEY
 npx wrangler secret put PROXY_CHEAP_API_SECRET
+npx wrangler secret put MCP_API_KEY
 npx wrangler deploy
 ```
 
 ## Rules for agents
 
 1. Call `list_services` and `get_service_options` before guessing parameters.
-2. Always call `price_order` and show the total before `place_order`.
+2. Show the matching price quote before asking for approval for any order, extension, or bandwidth purchase. Use `price_order` for standard orders.
 3. Confirm with the user before any tool that spends money: `place_order`,
-   `extend_proxy`, `buy_proxy_bandwidth`, `legacy_place_order`.
+   `extend_proxy`, `buy_proxy_bandwidth`, `legacy_place_order`, `enable_proxy_auto_extend`.
 4. Do not rotate IPs, change protocols, or change authentication methods without
    explicit confirmation; these break live integrations.
 5. Treat returned proxy credentials and the stored session token as secrets. Do

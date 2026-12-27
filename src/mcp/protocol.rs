@@ -306,7 +306,7 @@ pub fn parse_error(detail: impl Into<String>) -> Value {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::config::ClientConfig;

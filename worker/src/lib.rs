@@ -73,7 +73,11 @@ async fn request_inner(
     };
 
     let mut init = RequestInit::new();
-    init.with_method(worker_method)
+    if !url.starts_with("https://") {
+        return Err(Error::Network("HTTPS required".into()));
+    }
+    init.with_redirect(worker::RequestRedirect::Error)
+        .with_method(worker_method)
         .with_headers(request_headers);
     if let Some(bytes) = body {
         let text = String::from_utf8(bytes.to_vec())
@@ -127,10 +131,13 @@ fn cors(mut response: Response) -> worker::Result<Response> {
     headers.set("Access-Control-Allow-Origin", "*")?;
     headers.set(
         "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, X-API-Key, Mcp-Session-Id",
+        "Content-Type, Authorization, X-API-Key, Mcp-Session-Id, MCP-Protocol-Version",
     )?;
     headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")?;
-    headers.set("Access-Control-Expose-Headers", "Mcp-Session-Id")?;
+    headers.set(
+        "Access-Control-Expose-Headers",
+        "Mcp-Session-Id, MCP-Protocol-Version",
+    )?;
     Ok(response)
 }
 
@@ -143,14 +150,20 @@ fn authorized(req: &Request, env: &Env) -> bool {
         .iter()
         .find_map(|name| env_var(env, name));
     let Some(expected) = expected else {
-        return true;
+        return false;
     };
     let bearer = req
         .headers()
         .get("Authorization")
         .ok()
         .flatten()
-        .and_then(|value| value.strip_prefix("Bearer ").map(str::to_string));
+        .and_then(|value| {
+            value.split_once(' ').and_then(|(scheme, key)| {
+                scheme
+                    .eq_ignore_ascii_case("Bearer")
+                    .then(|| key.trim().to_owned())
+            })
+        });
     let api_key = req.headers().get("X-API-Key").ok().flatten();
     bearer.is_some_and(|v| constant_time_eq(v.as_bytes(), expected.as_bytes()))
         || api_key.is_some_and(|v| constant_time_eq(v.as_bytes(), expected.as_bytes()))
@@ -199,7 +212,8 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Respo
                 "jsonrpc": "2.0",
                 "id": Value::Null,
                 "error": { "code": -32700, "message": format!("Parse error: {error}") }
-            }));
+            }))
+            .map(|response| response.with_status(400));
         }
     };
 

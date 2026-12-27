@@ -580,6 +580,7 @@ mod tests {
         assert_eq!(encode_segment("a/b c"), "a%2Fb%20c");
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn backoff_grows() {
         assert!(backoff(1) < backoff(3));

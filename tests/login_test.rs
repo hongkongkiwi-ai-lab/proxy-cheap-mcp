@@ -1,3 +1,5 @@
+#![cfg(feature = "native")]
+
 mod common;
 
 use proxy_cheap_mcp::browser::Environment;
