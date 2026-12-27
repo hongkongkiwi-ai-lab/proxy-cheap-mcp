@@ -1,12 +1,16 @@
 //! Bundled agent skill.
 
+#[cfg(feature = "native")]
 use std::fs;
+#[cfg(feature = "native")]
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "native")]
 use crate::error::{Error, Result};
 
 pub const SKILL_MD: &str = include_str!("../skill/SKILL.md");
 
+#[cfg(feature = "native")]
 pub fn default_skill_dir() -> PathBuf {
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -16,6 +20,7 @@ pub fn default_skill_dir() -> PathBuf {
 }
 
 /// Write the bundled skill to `directory/SKILL.md`.
+#[cfg(feature = "native")]
 pub fn install(directory: Option<&Path>) -> Result<PathBuf> {
     let directory = directory
         .map(Path::to_path_buf)

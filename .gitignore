@@ -1,4 +1,6 @@
 /target
+/worker/build
+/worker/target
 .env
 *.local.toml
 .DS_Store

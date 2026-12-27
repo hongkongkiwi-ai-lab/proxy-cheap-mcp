@@ -3,17 +3,25 @@
 //! Proxy-Cheap signs `event name + event id + raw body` with HMAC-SHA256 using
 //! the webhook secret and sends the result as `Webhook-Signature: sha256=<hex>`.
 
+#[cfg(feature = "native")]
 use std::sync::Arc;
 
+#[cfg(feature = "native")]
 use axum::Router;
+#[cfg(feature = "native")]
 use axum::body::Bytes;
+#[cfg(feature = "native")]
 use axum::extract::State;
+#[cfg(feature = "native")]
 use axum::http::{HeaderMap, StatusCode};
+#[cfg(feature = "native")]
 use axum::response::{IntoResponse, Response};
+#[cfg(feature = "native")]
 use axum::routing::{get, post};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
+#[cfg(feature = "native")]
 use tokio::net::TcpListener;
 
 use crate::error::{Error, Result};
@@ -112,6 +120,7 @@ pub fn parse_event(
     })
 }
 
+#[cfg(feature = "native")]
 #[derive(Debug, Clone)]
 pub struct WebhookConfig {
     pub bind: String,
@@ -120,12 +129,14 @@ pub struct WebhookConfig {
     pub allow_remote: bool,
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone)]
 struct AppState {
     secret: Option<String>,
 }
 
 /// Run the webhook receiver until the process is stopped.
+#[cfg(feature = "native")]
 pub async fn serve(config: WebhookConfig) -> Result<()> {
     let listener = TcpListener::bind(&config.bind)
         .await
@@ -134,6 +145,7 @@ pub async fn serve(config: WebhookConfig) -> Result<()> {
 }
 
 /// Run the webhook receiver on an already-bound listener (used by tests).
+#[cfg(feature = "native")]
 pub async fn serve_with_listener(config: WebhookConfig, listener: TcpListener) -> Result<()> {
     let local = listener
         .local_addr()
@@ -161,10 +173,12 @@ pub async fn serve_with_listener(config: WebhookConfig, listener: TcpListener) -
         .map_err(|error| Error::Other(anyhow::anyhow!("webhook receiver failed: {error}")))
 }
 
+#[cfg(feature = "native")]
 async fn health() -> impl IntoResponse {
     axum::Json(json!({ "status": "ok" }))
 }
 
+#[cfg(feature = "native")]
 async fn receive(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
     match parse_event(

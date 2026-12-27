@@ -1,0 +1,13 @@
+{
+  // Run from this directory: npx wrangler deploy
+  // Requires worker-build on PATH: cargo install worker-build@0.8.0
+  "name": "proxy-cheap-mcp-worker",
+  "main": "build/shim.mjs",
+  "compatibility_date": "2026-11-21",
+  "observability": {
+    "enabled": true
+  },
+  "build": {
+    "command": "./build.sh"
+  }
+}
