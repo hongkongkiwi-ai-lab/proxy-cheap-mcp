@@ -6,7 +6,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 # Homebrew's rustc can shadow rustup and lacks the wasm32 target.
 # Pin the toolchain used for the Worker build when Rust 1.89 is installed.
-if command -v rustup >/dev/null 2>&1 && rustup run 1.89.0 rustc --version >/dev/null 2>&1; then
+if command -v rustup >/dev/null 2>&1 && rustup target list --installed --toolchain 1.89.0 2>/dev/null | grep -qx wasm32-unknown-unknown; then
   export RUSTUP_TOOLCHAIN=1.89.0
   export PATH="$(dirname "$(rustup which rustc)"):$PATH"
 fi

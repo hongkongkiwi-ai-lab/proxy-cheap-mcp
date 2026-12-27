@@ -73,7 +73,7 @@ async fn request_inner(
     };
 
     let mut init = RequestInit::new();
-    if !url.starts_with("https://") {
+    if !is_https(url) {
         return Err(Error::Network("HTTPS required".into()));
     }
     init.with_redirect(worker::RequestRedirect::Error)
@@ -222,4 +222,16 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Respo
         Some(response) => json_response(&response),
         None => cors(Response::empty()?.with_status(202)),
     }
+}
+
+fn is_https(url: &str) -> bool {
+    worker::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.has_host())
+}
+
+#[test]
+fn requires_https_regardless_of_case() {
+    assert!(is_https("HTTPS://example.com/v1"));
+    assert!(is_https("hTtPs://example.com/v1"));
+    assert!(!is_https("http://example.com"));
+    assert!(!is_https("https://"));
 }
