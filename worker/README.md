@@ -4,7 +4,7 @@ This directory builds a pure `wasm32-unknown-unknown` Cloudflare Worker exposing
 
 ## Build and Deploy
 
-Install Rust 1.89 or newer, the `wasm32-unknown-unknown` target and `cargo install worker-build --version 0.9.0 --locked`. MCP requests are denied until a key is configured.
+Install Rust 1.91 or newer, the `wasm32-unknown-unknown` target and `cargo install worker-build --version 0.9.0 --locked`. MCP requests are denied until a key is configured.
 
 ```bash
 cd worker
