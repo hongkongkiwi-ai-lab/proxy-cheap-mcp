@@ -431,8 +431,7 @@ impl ProxyCheapClient {
                     // on 429: only read-only and idempotent operations are retried.
                     let retryable_status = |status: StatusCode| {
                         retryable
-                            && (status == StatusCode::TOO_MANY_REQUESTS
-                                || status.is_server_error())
+                            && (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
                     };
 
                     match request.send().await {

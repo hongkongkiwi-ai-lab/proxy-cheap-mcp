@@ -56,7 +56,9 @@ async fn request_inner(
     request_headers
         .set(
             "User-Agent",
-            &format!("{SERVER_NAME}/{SERVER_VERSION} (+https://github.com/hongkongkiwi/proxy-cheap-mcp)"),
+            &format!(
+                "{SERVER_NAME}/{SERVER_VERSION} (+https://github.com/hongkongkiwi/proxy-cheap-mcp)"
+            ),
         )
         .map_err(|e| Error::Network(format!("setting User-Agent: {e}")))?;
     for (k, v) in headers {
