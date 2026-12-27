@@ -4,15 +4,23 @@ pub mod types;
 
 pub use types::*;
 
+use std::sync::Arc;
+#[cfg(feature = "native")]
 use std::time::Duration;
 
+#[cfg(feature = "native")]
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
+#[cfg(feature = "native")]
 use reqwest::{Client, Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "native")]
 use crate::config::ClientConfig;
 use crate::error::{Error, Result};
+use crate::http_backend::{HttpBackend, HttpMethod};
+
+pub const DEFAULT_API_BASE_URL: &str = "https://api.proxy-cheap.com";
 
 /// The live API wraps `GET /proxies` in an object, while the documented and
 /// order-scoped responses are bare arrays. Accept both.
@@ -46,29 +54,40 @@ enum Credentials {
     Bearer(String),
 }
 
+#[derive(Clone)]
+enum Transport {
+    #[cfg(feature = "native")]
+    Reqwest(Client),
+    Custom(Arc<dyn HttpBackend>),
+}
+
+impl std::fmt::Debug for Transport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            #[cfg(feature = "native")]
+            Self::Reqwest(_) => f.write_str("Transport::Reqwest"),
+            Self::Custom(_) => f.write_str("Transport::Custom"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ProxyCheapClient {
-    http: Client,
+    transport: Transport,
     base_url: String,
     credentials: Option<Credentials>,
+    #[cfg(feature = "native")]
     max_retries: u32,
 }
 
 impl ProxyCheapClient {
+    #[cfg(feature = "native")]
     pub fn new(config: &ClientConfig) -> Result<Self> {
-        let credentials = match (&config.api_key, &config.api_secret) {
-            (Some(key), Some(secret)) if !key.is_empty() && !secret.is_empty() => {
-                Some(Credentials::ApiKey {
-                    key: key.clone(),
-                    secret: secret.clone(),
-                })
-            }
-            _ => config
-                .session_token
-                .as_ref()
-                .filter(|token| !token.trim().is_empty())
-                .map(|token| Credentials::Bearer(token.clone())),
-        };
+        let credentials = resolve_credentials(
+            config.api_key.as_deref(),
+            config.api_secret.as_deref(),
+            config.session_token.as_deref(),
+        );
 
         let http = Client::builder()
             .timeout(Duration::from_secs(config.timeout_secs))
@@ -80,11 +99,36 @@ impl ProxyCheapClient {
             .build()?;
 
         Ok(Self {
-            http,
+            transport: Transport::Reqwest(http),
             base_url: config.base_url.clone(),
             credentials,
             max_retries: config.max_retries,
         })
+    }
+
+    /// Construct a client backed by a custom [`HttpBackend`] (for example a
+    /// Cloudflare Worker `Fetch` adapter).
+    pub fn with_backend(
+        base_url: Option<&str>,
+        api_key: Option<&str>,
+        api_secret: Option<&str>,
+        session_token: Option<&str>,
+        backend: Arc<dyn HttpBackend>,
+    ) -> Self {
+        let base_url = base_url
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(DEFAULT_API_BASE_URL)
+            .trim_end_matches('/')
+            .to_string();
+        let credentials = resolve_credentials(api_key, api_secret, session_token);
+        Self {
+            transport: Transport::Custom(backend),
+            base_url,
+            credentials,
+            #[cfg(feature = "native")]
+            max_retries: 0,
+        }
     }
 
     pub fn has_credentials(&self) -> bool {
@@ -296,7 +340,7 @@ impl ProxyCheapClient {
 
     async fn get_json<T: DeserializeOwned>(&self, path: &str, auth_required: bool) -> Result<T> {
         let (status, body) = self
-            .send(Method::GET, path, None, auth_required, Retry::Safe)
+            .send(HttpMethod::Get, path, None, auth_required, Retry::Safe)
             .await?;
         parse_json(status, &body)
     }
@@ -310,7 +354,7 @@ impl ProxyCheapClient {
     ) -> Result<T> {
         let body = serde_json::to_vec(body)?;
         let (status, bytes) = self
-            .send(Method::POST, path, Some(body), auth_required, retry)
+            .send(HttpMethod::Post, path, Some(body), auth_required, retry)
             .await?;
         parse_json(status, &bytes)
     }
@@ -324,15 +368,15 @@ impl ProxyCheapClient {
     ) -> Result<()> {
         let body = serde_json::to_vec(body)?;
         let (status, bytes) = self
-            .send(Method::POST, path, Some(body), auth_required, retry)
+            .send(HttpMethod::Post, path, Some(body), auth_required, retry)
             .await?;
         if !bytes.is_empty() {
             match serde_json::from_slice::<serde_json::Value>(&bytes) {
                 Ok(value) if value.get("errors").is_some_and(|errors| !errors.is_null()) => {
-                    return Err(Error::from_json(status.as_u16(), value));
+                    return Err(Error::from_json(status, value));
                 }
                 Ok(_) => {}
-                Err(_) => return Err(Error::from_response(status.as_u16(), &bytes)),
+                Err(_) => return Err(Error::from_response(status, &bytes)),
             }
         }
         Ok(())
@@ -340,110 +384,169 @@ impl ProxyCheapClient {
 
     async fn send(
         &self,
-        method: Method,
+        method: HttpMethod,
         path: &str,
         body: Option<Vec<u8>>,
         auth_required: bool,
         retry: Retry,
-    ) -> Result<(StatusCode, Vec<u8>)> {
+    ) -> Result<(u16, Vec<u8>)> {
         if auth_required && self.credentials.is_none() {
             return Err(Error::MissingCredentials);
         }
 
         let url = format!("{}{}", self.base_url, path);
-        let retryable = retry == Retry::Safe;
-        let mut attempt = 0u32;
 
-        loop {
-            let mut request = self
-                .http
-                .request(method.clone(), &url)
-                .header(ACCEPT, HeaderValue::from_static("application/json"));
-
-            if let Some(credentials) = &self.credentials {
-                request = match credentials {
-                    Credentials::ApiKey { key, secret } => request
-                        .header("X-Api-Key", key)
-                        .header("X-Api-Secret", secret),
-                    Credentials::Bearer(token) => {
-                        request.header(AUTHORIZATION, format!("Bearer {token}"))
-                    }
+        match &self.transport {
+            #[cfg(feature = "native")]
+            Transport::Reqwest(http) => {
+                let reqwest_method = match method {
+                    HttpMethod::Get => Method::GET,
+                    HttpMethod::Post => Method::POST,
                 };
-            }
-            if let Some(body) = &body {
-                request = request
-                    .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
-                    .body(body.clone());
-            }
+                let retryable = retry == Retry::Safe;
+                let mut attempt = 0u32;
 
-            // A POST that may have spent money must never be replayed, not even
-            // on 429: only read-only and idempotent operations are retried.
-            let retryable_status = |status: StatusCode| {
-                retryable && (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
-            };
+                loop {
+                    let mut request = http
+                        .request(reqwest_method.clone(), &url)
+                        .header(ACCEPT, HeaderValue::from_static("application/json"));
 
-            match request.send().await {
-                Ok(response) if response.status().is_success() => {
-                    let status = response.status();
-                    let bytes = response.bytes().await?;
-                    return Ok((status, bytes.to_vec()));
-                }
-                Ok(response) => {
-                    let status = response.status();
-                    let retry_after = response
-                        .headers()
-                        .get(RETRY_AFTER)
-                        .and_then(|value| value.to_str().ok())
-                        .and_then(|value| value.trim().parse::<u64>().ok())
-                        .map(Duration::from_secs);
-                    let bytes = response.bytes().await?;
-                    if retryable_status(status) && attempt < self.max_retries {
-                        attempt += 1;
-                        tokio::time::sleep(retry_after.unwrap_or_else(|| backoff(attempt))).await;
-                        continue;
+                    if let Some(credentials) = &self.credentials {
+                        request = match credentials {
+                            Credentials::ApiKey { key, secret } => request
+                                .header("X-Api-Key", key)
+                                .header("X-Api-Secret", secret),
+                            Credentials::Bearer(token) => {
+                                request.header(AUTHORIZATION, format!("Bearer {token}"))
+                            }
+                        };
                     }
-                    return Err(Error::from_response(status.as_u16(), &bytes));
+                    if let Some(body) = &body {
+                        request = request
+                            .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
+                            .body(body.clone());
+                    }
+
+                    // A POST that may have spent money must never be replayed, not even
+                    // on 429: only read-only and idempotent operations are retried.
+                    let retryable_status = |status: StatusCode| {
+                        retryable
+                            && (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
+                    };
+
+                    match request.send().await {
+                        Ok(response) if response.status().is_success() => {
+                            let status = response.status().as_u16();
+                            let bytes = response.bytes().await?;
+                            return Ok((status, bytes.to_vec()));
+                        }
+                        Ok(response) => {
+                            let status = response.status();
+                            let retry_after = response
+                                .headers()
+                                .get(RETRY_AFTER)
+                                .and_then(|value| value.to_str().ok())
+                                .and_then(|value| value.trim().parse::<u64>().ok())
+                                .map(Duration::from_secs);
+                            let bytes = response.bytes().await?;
+                            if retryable_status(status) && attempt < self.max_retries {
+                                attempt += 1;
+                                tokio::time::sleep(retry_after.unwrap_or_else(|| backoff(attempt)))
+                                    .await;
+                                continue;
+                            }
+                            return Err(Error::from_response(status.as_u16(), &bytes));
+                        }
+                        Err(error)
+                            if (error.is_timeout() || error.is_connect())
+                                && retryable
+                                && attempt < self.max_retries =>
+                        {
+                            attempt += 1;
+                            tokio::time::sleep(backoff(attempt)).await;
+                            continue;
+                        }
+                        Err(error) => return Err(Error::Network(error)),
+                    }
                 }
-                Err(error)
-                    if (error.is_timeout() || error.is_connect())
-                        && retryable
-                        && attempt < self.max_retries =>
-                {
-                    attempt += 1;
-                    tokio::time::sleep(backoff(attempt)).await;
-                    continue;
+            }
+            Transport::Custom(backend) => {
+                let _ = retry;
+                let mut headers: Vec<(&str, String)> =
+                    vec![("Accept", "application/json".to_string())];
+                if let Some(credentials) = &self.credentials {
+                    match credentials {
+                        Credentials::ApiKey { key, secret } => {
+                            headers.push(("X-Api-Key", key.clone()));
+                            headers.push(("X-Api-Secret", secret.clone()));
+                        }
+                        Credentials::Bearer(token) => {
+                            headers.push(("Authorization", format!("Bearer {token}")));
+                        }
+                    }
                 }
-                Err(error) => return Err(Error::Network(error)),
+                if body.is_some() {
+                    headers.push(("Content-Type", "application/json".to_string()));
+                }
+                let header_refs: Vec<(&str, &str)> =
+                    headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                let response = backend
+                    .send(method, &url, &header_refs, body.as_deref())
+                    .await?;
+                if (200..300).contains(&response.status) {
+                    Ok((response.status, response.body))
+                } else {
+                    Err(Error::from_response(response.status, &response.body))
+                }
             }
         }
     }
 }
 
-fn parse_json<T: DeserializeOwned>(status: StatusCode, body: &[u8]) -> Result<T> {
+fn resolve_credentials(
+    api_key: Option<&str>,
+    api_secret: Option<&str>,
+    session_token: Option<&str>,
+) -> Option<Credentials> {
+    match (api_key, api_secret) {
+        (Some(key), Some(secret)) if !key.trim().is_empty() && !secret.trim().is_empty() => {
+            Some(Credentials::ApiKey {
+                key: key.to_string(),
+                secret: secret.to_string(),
+            })
+        }
+        _ => session_token
+            .filter(|token| !token.trim().is_empty())
+            .map(|token| Credentials::Bearer(token.to_string())),
+    }
+}
+
+fn parse_json<T: DeserializeOwned>(status: u16, body: &[u8]) -> Result<T> {
     if body.is_empty() {
         return Err(Error::Api {
-            status: status.as_u16(),
+            status,
             message: "the API returned an empty body".to_string(),
             body: None,
         });
     }
     let value: serde_json::Value = serde_json::from_slice(body).map_err(|error| Error::Api {
-        status: status.as_u16(),
+        status,
         message: format!("could not parse the API response as JSON: {error}"),
         body: serde_json::from_slice(body).ok(),
     })?;
     // Some endpoints report rejected input with HTTP 200 and an `errors` object
     // (for example an invalid coupon code on the price endpoint).
     if value.get("errors").is_some_and(|errors| !errors.is_null()) {
-        return Err(Error::from_json(status.as_u16(), value));
+        return Err(Error::from_json(status, value));
     }
     serde_json::from_value(value).map_err(|error| Error::Api {
-        status: status.as_u16(),
+        status,
         message: format!("could not parse the API response: {error}"),
         body: serde_json::from_slice(body).ok(),
     })
 }
 
+#[cfg(feature = "native")]
 fn backoff(attempt: u32) -> Duration {
     Duration::from_millis(250u64.saturating_mul(2u64.saturating_pow(attempt.min(6))))
 }
@@ -477,6 +580,7 @@ mod tests {
         assert_eq!(encode_segment("a/b c"), "a%2Fb%20c");
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn backoff_grows() {
         assert!(backoff(1) < backoff(3));

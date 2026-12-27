@@ -17,8 +17,13 @@ pub enum Error {
     #[error("{0}")]
     Config(String),
 
+    #[cfg(feature = "native")]
     #[error("network error: {0}")]
     Network(#[from] reqwest::Error),
+
+    #[cfg(not(feature = "native"))]
+    #[error("network error: {0}")]
+    Network(String),
 
     #[error("API error ({status}): {message}")]
     Api {

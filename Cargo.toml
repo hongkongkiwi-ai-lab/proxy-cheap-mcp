@@ -14,32 +14,56 @@ categories = ["command-line-utilities", "api-bindings"]
 [[bin]]
 name = "proxy-cheap"
 path = "src/main.rs"
+required-features = ["native"]
+
+[features]
+default = ["native"]
+native = [
+    "dep:axum",
+    "dep:base64",
+    "dep:bytes",
+    "dep:chromiumoxide",
+    "dep:clap",
+    "dep:dirs",
+    "dep:fs2",
+    "dep:futures-util",
+    "dep:http",
+    "dep:reqwest",
+    "dep:tokio",
+    "dep:tokio-stream",
+    "dep:toml",
+    "dep:tower-http",
+    "dep:tracing-subscriber",
+    "dep:uuid",
+]
 
 [dependencies]
 anyhow = "1"
-axum = { version = "0.8", features = ["json", "macros"] }
-base64 = "0.23.1"
-bytes = "1"
-chromiumoxide = "0.9.1"
-clap = { version = "4", features = ["derive", "env"] }
-dirs = "6"
-fs2 = "0.4.3"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["json", "macros"], optional = true }
+base64 = { version = "0.23.1", optional = true }
+bytes = { version = "1", optional = true }
+chromiumoxide = { version = "0.9.1", optional = true }
+clap = { version = "4", features = ["derive", "env"], optional = true }
+dirs = { version = "6", optional = true }
+fs2 = { version = "0.4.3", optional = true }
+futures-util = { version = "0.3", optional = true }
 hex = "0.4"
 hmac = "0.12"
-http = "1"
-reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "json", "rustls-tls", "stream"] }
+http = { version = "1", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "json", "rustls-tls", "stream"], optional = true }
 schemars = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-stream = { version = "0.1", features = ["sync"] }
-toml = "0.8"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"], optional = true }
+tokio-stream = { version = "0.1", features = ["sync"], optional = true }
+toml = { version = "0.8", optional = true }
+tower-http = { version = "0.6", features = ["cors", "trace"], optional = true }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-uuid = { version = "1", features = ["v4"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,3 +1,5 @@
+#![cfg(feature = "native")]
+
 use std::time::Duration;
 
 use proxy_cheap_mcp::webhook::{self, WebhookConfig, serve_with_listener};

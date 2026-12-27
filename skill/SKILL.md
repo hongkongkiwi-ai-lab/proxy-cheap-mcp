@@ -1,6 +1,7 @@
 ---
 name: proxy-cheap
 description: Order and manage Proxy-Cheap proxies (static residential/ISP, datacenter IPv4/IPv6, rotating residential, mobile) with the proxy-cheap CLI or its MCP server. Use when the user asks to buy proxies, compare proxy prices, inspect proxy status, rotate IPs, extend a proxy, add bandwidth, change whitelists/protocols/authentication, or verify Proxy-Cheap webhooks.
+license: MIT
 ---
 
 # Proxy-Cheap
@@ -8,6 +9,22 @@ description: Order and manage Proxy-Cheap proxies (static residential/ISP, datac
 `proxy-cheap` is both a command-line client and an MCP server for the Proxy-Cheap
 API. Every REST endpoint in the official collection is implemented, plus webhook
 signature verification and a webhook receiver.
+
+## Install
+
+```bash
+cargo install --git https://github.com/hongkongkiwi/proxy-cheap-mcp --locked
+```
+
+Or build from source:
+
+```bash
+git clone https://github.com/hongkongkiwi/proxy-cheap-mcp
+cd proxy-cheap-mcp
+cargo build --release
+```
+
+Binary name: `proxy-cheap` (`./target/release/proxy-cheap`).
 
 ## Authenticate
 
@@ -202,6 +219,19 @@ Tools cover the whole API: `list_services`, `get_service_options`,
 `legacy_*` order tools. `verify_webhook_signature` checks a delivery.
 
 This document is also exposed as the MCP resource `proxy-cheap://skill`.
+
+## Cloudflare Worker
+
+`worker/` provides a pure-WASM Cloudflare Worker exposing all 25 Proxy-Cheap MCP
+tools, prompts, and the `proxy-cheap://skill` resource over stateless Streamable
+HTTP (`POST /mcp`, `POST /`, `GET /health`):
+
+```bash
+cd worker && ./build.sh
+npx wrangler secret put PROXY_CHEAP_API_KEY
+npx wrangler secret put PROXY_CHEAP_API_SECRET
+npx wrangler deploy
+```
 
 ## Rules for agents
 

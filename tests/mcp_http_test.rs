@@ -1,3 +1,5 @@
+#![cfg(feature = "native")]
+
 mod common;
 
 use std::pin::Pin;

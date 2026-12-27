@@ -1,3 +1,5 @@
+#![cfg(feature = "native")]
+
 //! Real-browser test for the cookie capture. Ignored by default because it
 //! opens a visible browser and needs Chrome/Edge/Chromium installed.
 
